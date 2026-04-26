@@ -28,21 +28,49 @@ function findCar(id) {
 
 function addTurn(moves) {
   if (moves.length === 0) return;
-  // シミュレーション実行
   for (const m of moves) {
     if (m.type === 0) {
-      const cars = departure[m.i].splice(departure[m.i].length - m.k);
+      const count = Math.min(m.k, departure[m.i].length);
+      const cars = departure[m.i].splice(departure[m.i].length - count);
       waiting[m.j].unshift(...cars);
     } else {
-      const cars = waiting[m.j].splice(0, m.k);
+      const count = Math.min(m.k, waiting[m.j].length);
+      const cars = waiting[m.j].splice(0, count);
       departure[m.i].push(...cars);
     }
   }
   history.push(moves);
 }
 
-// 1. 全車両を待避線へ分散させて移動 (容量20に余裕を持たせる)
-// 各出発線 i から 各待避線 i へ 10両ずつ移動
+/**
+ * [条件]
+ * 待避線の先頭に「次に出発線に入れるべき車両」があるかチェックし、あれば戻す
+ * 戻せた場合は true を返す
+ */
+function tryOpportunisticInsert() {
+  let moved = false;
+  // 全待避線をチェック
+  for (let j = 0; j < R; j++) {
+    if (waiting[j].length > 0) {
+      const topCar = waiting[j][0];
+      const targetLine = Math.floor(topCar / 10);
+      const expectedPos = topCar % 10;
+      
+      // その出発線の現在の台数が、この車両の入れるべき位置と一致するか
+      if (departure[targetLine].length === expectedPos) {
+        if (departure[targetLine].length < MAX_DEP) {
+          addTurn([{ type: 1, i: targetLine, j: j, k: 1 }]);
+          moved = true;
+          // 1ターンに1回の原則を守るためここで戻る（並列化はあえてしない）
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+// 1. 初期退避 (10両ずつ)
 for (let step = 0; step < 10; step++) {
   const turn = [];
   for (let i = 0; i < R; i++) {
@@ -58,22 +86,27 @@ for (let targetID = 0; targetID < R * 10; targetID++) {
   const targetDepLine = Math.floor(targetID / 10);
   
   while (true) {
+    // 割り込み処理：もし他にすぐ入れられる車があれば入れる
+    if (tryOpportunisticInsert()) continue;
+
     const loc = findCar(targetID);
-    // すでに正しい出発線の正しい位置（末尾）にいれば次へ
+    
+    // 正しい位置に配置済みかチェック
     if (loc.type === 'dep' && loc.line === targetDepLine) {
-      // ただし、既に奥に別の車がいる場合は移動継続が必要だが、
-      // 0から順に入れているので末尾追加で問題ない
-      break;
+      if (departure[loc.line].indexOf(targetID) === targetID % 10) {
+        break; 
+      }
     }
 
     if (loc.type === 'wait') {
       if (loc.pos === 0) {
-        // 先頭にいるなら目的地へ。ただし容量チェック
+        // 先頭にいるなら目的地へ
         if (departure[targetDepLine].length < MAX_DEP) {
           addTurn([{ type: 1, i: targetDepLine, j: loc.line, k: 1 }]);
+          // breakせずに、次のIDチェックへ進むためにループを抜ける
           break;
         } else {
-          // 目的地が満杯（一時退避のせい）なら、目的地から車を1台待避線へ逃がす
+          // 目的地がいっぱいなら1台逃がす
           for (let nextJ = 0; nextJ < R; nextJ++) {
             if (waiting[nextJ].length < MAX_WAIT) {
               addTurn([{ type: 0, i: targetDepLine, j: nextJ, k: 1 }]);
@@ -82,24 +115,22 @@ for (let targetID = 0; targetID < R * 10; targetID++) {
           }
         }
       } else {
-        // 邪魔な車をどかす。別の待避線へ送るために、一旦適当な出発線を経由
+        // 邪魔な車をどかす
         const currentWaitLine = loc.line;
-        const tempDepLine = (targetDepLine + 1) % R; 
+        let tempDepLine = -1;
+        // 目的地以外の出発線を探す
+        for(let i=0; i<R; i++) {
+          if(i !== targetDepLine && departure[i].length < MAX_DEP) {
+            tempDepLine = i;
+            break;
+          }
+        }
         
-        // 1. 邪魔な車(先頭)を出発線へ (容量注意)
-        if (departure[tempDepLine].length < MAX_DEP) {
+        if (tempDepLine !== -1) {
           addTurn([{ type: 1, i: tempDepLine, j: currentWaitLine, k: 1 }]);
-          // 2. その車をすぐ別の待避線へ逃がす (容量に余裕がある場所を探す)
+          // どかした車はすぐ待避線へ戻す（この方針が確実）
           for (let nextJ = 0; nextJ < R; nextJ++) {
             if (nextJ !== currentWaitLine && waiting[nextJ].length < MAX_WAIT) {
-              addTurn([{ type: 0, i: tempDepLine, j: nextJ, k: 1 }]);
-              break;
-            }
-          }
-        } else {
-          // 出発線がいっぱいなら、その出発線の車をどこかへ逃がす
-          for (let nextJ = 0; nextJ < R; nextJ++) {
-            if (waiting[nextJ].length < MAX_WAIT) {
               addTurn([{ type: 0, i: tempDepLine, j: nextJ, k: 1 }]);
               break;
             }
@@ -107,15 +138,21 @@ for (let targetID = 0; targetID < R * 10; targetID++) {
         }
       }
     } else {
-      // 出発線(退避中)にいる場合、待避線に戻す
+      // 出発線に一時退避している車を待避線に戻す
+      let movedToWait = false;
       for (let nextJ = 0; nextJ < R; nextJ++) {
         if (waiting[nextJ].length < MAX_WAIT) {
           addTurn([{ type: 0, i: loc.line, j: nextJ, k: 1 }]);
+          movedToWait = true;
           break;
         }
       }
+      if(!movedToWait) break; // 詰まり防止
     }
+    
+    if (history.length > 3995) break;
   }
+  if (history.length > 3995) break;
 }
 
 // 出力
