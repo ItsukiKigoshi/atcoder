@@ -1,86 +1,128 @@
 import * as fs from "fs";
 
-// 入力読み込み
 const input = fs.readFileSync(0, "utf8").split(/\s+/);
 let idx = 0;
 const R = parseInt(input[idx++]);
-const departureLines = Array.from({ length: R }, () => []);
+const departure = Array.from({ length: R }, () => []);
 for (let i = 0; i < R; i++) {
-  for (let j = 0; j < 10; j++) {
-    departureLines[i].push(parseInt(input[idx++]));
-  }
+  for (let j = 0; j < 10; j++) departure[i].push(parseInt(input[idx++]));
 }
 
-const waitingLines = Array.from({ length: R }, () => []);
+const waiting = Array.from({ length: R }, () => []);
+const history = [];
 
+const MAX_DEP = 15;
+const MAX_WAIT = 20;
 
-const turns = [];
+function findCar(id) {
+  for (let i = 0; i < R; i++) {
+    const p = departure[i].indexOf(id);
+    if (p !== -1) return { type: 'dep', line: i, pos: p };
+  }
+  for (let j = 0; j < R; j++) {
+    const p = waiting[j].indexOf(id);
+    if (p !== -1) return { type: 'wait', line: j, pos: p };
+  }
+  return null;
+}
 
-/**
- * 1ターン分の移動を実行し、記録する
- */
 function addTurn(moves) {
   if (moves.length === 0) return;
-  // 交差制約を満たすためにソート (iで昇順ならjも昇順である必要がある)
-  moves.sort((a, b) => a.i - b.i);
-  
-  // シミュレーション更新
-  for (const move of moves) {
-    if (move.type === 0) { // 出発線 -> 待避線
-      const cars = departureLines[move.i].splice(-move.k);
-      waitingLines[move.j].push(...cars.reverse()); // 末尾から取って先頭に連結＝反転
-    } else { // 待避線 -> 出発線
-      const cars = waitingLines[move.j].splice(-move.k);
-      departureLines[move.i].push(...cars.reverse());
+  // シミュレーション実行
+  for (const m of moves) {
+    if (m.type === 0) {
+      const cars = departure[m.i].splice(departure[m.i].length - m.k);
+      waiting[m.j].unshift(...cars);
+    } else {
+      const cars = waiting[m.j].splice(0, m.k);
+      departure[m.i].push(...cars);
     }
   }
-  turns.push(moves);
+  history.push(moves);
 }
 
-// --- 戦略: 単純な全退避と復元 ---
-
-// 1. 全車両を待避線に移動 (出発線 i から 待避線 i へ)
-// 10台あるので10ターンに分けて1台ずつ移動
+// 1. 全車両を待避線へ分散させて移動 (容量20に余裕を持たせる)
+// 各出発線 i から 各待避線 i へ 10両ずつ移動
 for (let step = 0; step < 10; step++) {
-  const moveStep = [];
+  const turn = [];
   for (let i = 0; i < R; i++) {
-    if (departureLines[i].length > 0) {
-      moveStep.push({ type: 0, i: i, j: i, k: 1 });
+    if (departure[i].length > 0) {
+      turn.push({ type: 0, i: i, j: i, k: 1 });
     }
   }
-  addTurn(moveStep);
+  addTurn(turn);
 }
 
-// 2. IDが 0 から 99 まで順に出発線に戻したいが、
-// 交差制約が厳しいため、1ターンに1台ずつ確実に配置する（愚直解）
-// 改善の余地：同時に動かせるペアを探す
+// 2. ID 0から順に並べる
 for (let targetID = 0; targetID < R * 10; targetID++) {
-  const targetLine = Math.floor(targetID / 10);
+  const targetDepLine = Math.floor(targetID / 10);
   
-  let found = false;
-  for (let j = 0; j < R; j++) {
-    const carIdx = waitingLines[j].indexOf(targetID);
-    if (carIdx !== -1) {
-      // 待避線の「先頭」にターゲットが来るまで他の出発線に逃がす必要があるが、
-      // ここでは単純化のため、対象が常に先頭(末尾)にある前提のロジック、
-      // あるいは、全ての車両を一旦待避線内でシャッフルする処理が必要です。
-      // ※実際にはより高度なスタック操作アルゴリズムを実装します。
-      
-      // サンプルとして、対象が見つかったらその待避線 j から 出発線 targetLine へ移動
-      // 本来は j の中での位置 c を考慮し、c > 0 なら上の車をどかす処理が必要
-      const k = 1; 
-      addTurn([{ type: 1, i: targetLine, j: j, k: k }]);
-      found = true;
+  while (true) {
+    const loc = findCar(targetID);
+    // すでに正しい出発線の正しい位置（末尾）にいれば次へ
+    if (loc.type === 'dep' && loc.line === targetDepLine) {
+      // ただし、既に奥に別の車がいる場合は移動継続が必要だが、
+      // 0から順に入れているので末尾追加で問題ない
       break;
     }
+
+    if (loc.type === 'wait') {
+      if (loc.pos === 0) {
+        // 先頭にいるなら目的地へ。ただし容量チェック
+        if (departure[targetDepLine].length < MAX_DEP) {
+          addTurn([{ type: 1, i: targetDepLine, j: loc.line, k: 1 }]);
+          break;
+        } else {
+          // 目的地が満杯（一時退避のせい）なら、目的地から車を1台待避線へ逃がす
+          for (let nextJ = 0; nextJ < R; nextJ++) {
+            if (waiting[nextJ].length < MAX_WAIT) {
+              addTurn([{ type: 0, i: targetDepLine, j: nextJ, k: 1 }]);
+              break;
+            }
+          }
+        }
+      } else {
+        // 邪魔な車をどかす。別の待避線へ送るために、一旦適当な出発線を経由
+        const currentWaitLine = loc.line;
+        const tempDepLine = (targetDepLine + 1) % R; 
+        
+        // 1. 邪魔な車(先頭)を出発線へ (容量注意)
+        if (departure[tempDepLine].length < MAX_DEP) {
+          addTurn([{ type: 1, i: tempDepLine, j: currentWaitLine, k: 1 }]);
+          // 2. その車をすぐ別の待避線へ逃がす (容量に余裕がある場所を探す)
+          for (let nextJ = 0; nextJ < R; nextJ++) {
+            if (nextJ !== currentWaitLine && waiting[nextJ].length < MAX_WAIT) {
+              addTurn([{ type: 0, i: tempDepLine, j: nextJ, k: 1 }]);
+              break;
+            }
+          }
+        } else {
+          // 出発線がいっぱいなら、その出発線の車をどこかへ逃がす
+          for (let nextJ = 0; nextJ < R; nextJ++) {
+            if (waiting[nextJ].length < MAX_WAIT) {
+              addTurn([{ type: 0, i: tempDepLine, j: nextJ, k: 1 }]);
+              break;
+            }
+          }
+        }
+      }
+    } else {
+      // 出発線(退避中)にいる場合、待避線に戻す
+      for (let nextJ = 0; nextJ < R; nextJ++) {
+        if (waiting[nextJ].length < MAX_WAIT) {
+          addTurn([{ type: 0, i: loc.line, j: nextJ, k: 1 }]);
+          break;
+        }
+      }
+    }
   }
 }
 
-// --- 出力 ---
-console.log(turns.length);
-for (const moveList of turns) {
-  console.log(moveList.length);
-  for (const m of moveList) {
-    console.log(`${m.type} ${m.i} ${m.j} ${m.k}`);
+// 出力
+process.stdout.write(history.length + "\n");
+for (const turn of history) {
+  process.stdout.write(turn.length + "\n");
+  for (const m of turn) {
+    process.stdout.write(`${m.type} ${m.i} ${m.j} ${m.k}\n`);
   }
 }
