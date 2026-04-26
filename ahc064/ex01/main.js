@@ -1,13 +1,93 @@
 import { readFileSync } from "fs";
 
 /**
- * 貨物ターミナル最適化ソルバー (完全正確版)
+ * 貨物ターミナル最適化ソルバー (完全バケツソート & 3スタック並列ソート版)
  * 戦略:
- * Phase 1: 一斉退避 (dep -> sid)
- * Phase 2: グループ振り分け (sid -> dep -> sid_target)
- * Phase 3: グループ内ソート (選択ソート、並列化)
- * Phase 4: 一斉回収 (sid -> dep)
+ * Phase 1: 片道バケツソート (dep -> sid のみで全車両を正しいグループへ)
+ * Phase 2: 偶数・奇数行に分けた安全な並列ソート (隣の空き dep をバッファ活用)
+ * Phase 3: 全行一斉回収
  */
+
+class TerminalState {
+    constructor(R, initialDep) {
+        this.R = R;
+        this.dep = initialDep.map(r => [...r]);
+        this.sid = Array.from({ length: R }, () => []);
+        this.turns = [];
+    }
+
+    applyTurn(moves) {
+        if (moves.length === 0) return;
+        
+        // 実行ログとしての保存と実際の配列操作
+        const executed = [];
+        for (const m of moves) {
+            let k = m.k;
+            if (m.type === 0) { // dep -> sid
+                k = Math.min(k, this.dep[m.i].length);
+                if (k <= 0) continue;
+                const cars = this.dep[m.i].splice(this.dep[m.i].length - k, k);
+                this.sid[m.j].unshift(...cars);
+            } else { // sid -> dep
+                k = Math.min(k, this.sid[m.j].length);
+                if (k <= 0) continue;
+                const cars = this.sid[m.j].splice(0, k);
+                this.dep[m.i].push(...cars);
+            }
+            executed.push({ type: m.type, i: m.i, j: m.j, k });
+        }
+        if (executed.length > 0) {
+            this.turns.push(executed);
+        }
+    }
+
+    output() {
+        process.stdout.write(this.turns.length + "\n");
+        for (const t of this.turns) {
+            process.stdout.write(t.length + "\n");
+            for (const m of t) {
+                process.stdout.write(`${m.type} ${m.i} ${m.j} ${m.k}\n`);
+            }
+        }
+    }
+}
+
+// 交差しない最大の組み合わせを選ぶ (最長増加部分列: LIS)
+function getBestNonCrossing(candidates) {
+    const n = candidates.length;
+    if (n === 0) return [];
+    const dp = new Array(n).fill(1);
+    const prev = new Array(n).fill(-1);
+    
+    for (let i = 1; i < n; i++) {
+        for (let p = 0; p < i; p++) {
+            if (candidates[i].j > candidates[p].j) {
+                if (dp[p] + 1 > dp[i]) {
+                    dp[i] = dp[p] + 1;
+                    prev[i] = p;
+                }
+            }
+        }
+    }
+    
+    let maxVal = -1;
+    let maxIdx = -1;
+    for (let i = 0; i < n; i++) {
+        if (dp[i] > maxVal) {
+            maxVal = dp[i];
+            maxIdx = i;
+        }
+    }
+    
+    const result = [];
+    let curr = maxIdx;
+    while (curr !== -1) {
+        result.push(candidates[curr]);
+        curr = prev[curr];
+    }
+    result.reverse();
+    return result;
+}
 
 function solve() {
     const input = readFileSync(0, "utf8").split(/\s+/);
@@ -26,199 +106,103 @@ function solve() {
         initialDep.push(row);
     }
 
-    // 内部状態管理
-    const dep = initialDep.map(r => [...r]);
-    const sid = Array.from({ length: R }, () => []);
-    const turns = [];
+    const state = new TerminalState(R, initialDep);
 
-    // 操作の実行と記録
-    function applyAndEmit(moves) {
-        if (moves.length === 0) return;
-        // 交差制約遵守のためiでソート
-        moves.sort((a, b) => a.i - b.i);
-        
-        for (const { type, i, j, k } of moves) {
-            if (type === 0) { // dep -> sid
-                const actualK = Math.min(k, dep[i].length);
-                if (actualK === 0) continue;
-                const cars = dep[i].splice(dep[i].length - actualK, actualK);
-                sid[j].unshift(...cars);
-            } else { // sid -> dep
-                const actualK = Math.min(k, sid[j].length);
-                if (actualK === 0) continue;
-                const cars = sid[j].splice(0, actualK);
-                dep[i].push(...cars);
-            }
-        }
-        // 実際に車両が動く操作のみを記録
-        const validMoves = moves.filter(m => m.k > 0);
-        if (validMoves.length > 0) {
-            turns.push(validMoves);
-        }
-    }
-
-    const carGroup = (c) => Math.floor(c / 10);
-
-    // --- Phase 1: 初期退避 ---
-    applyAndEmit(Array.from({ length: R }, (_, r) => ({ type: 0, i: r, j: r, k: 10 })));
-
-    // --- Phase 2: グループ振り分け ---
-    for (let iter = 0; iter < 3000; iter++) {
-        let allCorrect = true;
-        outer: for (let r = 0; r < R; r++) {
-            if (dep[r].length > 0) { allCorrect = false; break; }
-            for (const c of sid[r]) {
-                if (carGroup(c) !== r) { allCorrect = false; break outer; }
-            }
-        }
-        if (allCorrect) break;
-
-        // Step A: sid[r]先頭が不適切なグループなら dep[r]へ (type 1)
-        const movesA = [];
-        for (let r = 0; r < R; r++) {
-            if (sid[r].length > 0 && carGroup(sid[r][0]) !== r && dep[r].length === 0) {
-                movesA.push({ type: 1, i: r, j: r, k: 1 });
-            }
-        }
-        if (movesA.length > 0) applyAndEmit(movesA);
-
-        // Step B: dep[r]の車両を正しいグループの sid[t]へ (type 0)
+    // --- Phase 1: 完全片道バケツソート ---
+    // すべての車両を「正しい待避線」へ送る。これで dep はすべて空になる。
+    while (true) {
+        let anyLeft = false;
         const candidates = [];
-        for (let r = 0; r < R; r++) {
-            if (dep[r].length > 0) {
-                const c = dep[r][dep[r].length - 1];
-                candidates.push({ i: r, j: carGroup(c) });
+        for (let i = 0; i < R; i++) {
+            if (state.dep[i].length > 0) {
+                anyLeft = true;
+                const c = state.dep[i][state.dep[i].length - 1];
+                const g = Math.floor(c / 10);
+                candidates.push({ i: i, j: g });
             }
         }
+        if (!anyLeft) break;
 
-        if (candidates.length > 0) {
-            candidates.sort((a, b) => a.i - b.i);
-            const movesB = [];
-            let lastJ = -1;
-            for (const { i, j } of candidates) {
-                // 交差制約 (i1 < i2 => j1 < j2) かつ sid容量20以内
-                if (j > lastJ && sid[j].length < 20) {
-                    movesB.push({ type: 0, i, j, k: 1 });
-                    lastJ = j;
+        const bestMoves = getBestNonCrossing(candidates);
+        const moves = bestMoves.map(c => ({ type: 0, i: c.i, j: c.j, k: 1 }));
+        state.applyTurn(moves);
+    }
+
+    // --- Phase 2: 行ごとの並列ソート ---
+    // 行 r のソートに、隣の空き出発線 (C_idx) をバッファとして借りて 3スタックソートを行う
+    function doParallelSort(rows, getC_idx) {
+        const allOps = {};
+        for (const r of rows) {
+            allOps[r] = [];
+            const C_idx = getC_idx(r);
+            
+            // 論理シミュレーション用の配列
+            const tempSid = [...state.sid[r]];
+            const tempDepB = [...state.dep[r]]; // 完成品を積む用 (空)
+            const tempDepC = [...state.dep[C_idx]]; // バッファ用 (空)
+
+            const pushOp = (type, i, j, k) => {
+                if (k <= 0) return;
+                allOps[r].push({ type, i, j, k });
+                if (type === 1) { // sid -> dep
+                    const cars = tempSid.splice(0, k);
+                    if (i === r) tempDepB.push(...cars);
+                    else tempDepC.push(...cars);
+                } else { // dep -> sid
+                    const cars = (i === r) ? tempDepB.splice(tempDepB.length - k, k) : tempDepC.splice(tempDepC.length - k, k);
+                    tempSid.unshift(...cars);
+                }
+            };
+
+            for (let want = r * 10; want < r * 10 + 10; want++) {
+                const idxA = tempSid.indexOf(want);
+                if (idxA !== -1) {
+                    if (idxA > 0) pushOp(1, C_idx, r, idxA); // 邪魔者を C_idx に退避
+                    pushOp(1, r, r, 1); // want を B に確定
+                } else {
+                    const idxC = tempDepC.indexOf(want);
+                    const jm = tempDepC.length - 1 - idxC;
+                    if (jm > 0) pushOp(0, C_idx, r, jm); // C_idx の邪魔者を A に戻す
+                    pushOp(0, C_idx, r, 1); // want を一旦 A に戻す
+                    pushOp(1, r, r, 1); // want を B に確定
                 }
             }
-            // 詰まり防止
-            if (movesB.length === 0) {
-                const { i, j } = candidates[0];
-                if (sid[j].length < 20) movesB.push({ type: 0, i, j, k: 1 });
-                else movesB.push({ type: 0, i, j: i, k: 1 });
+            // 完成品 (0..9) が B にできたので、一時的に A に退避して B を空に戻す
+            pushOp(0, r, r, 10);
+        }
+
+        // ターンごとにマージして並列実行
+        const maxLen = Math.max(...rows.map(r => allOps[r].length));
+        for (let t = 0; t < maxLen; t++) {
+            const turnMoves = [];
+            for (const r of rows) {
+                if (t < allOps[r].length) {
+                    turnMoves.push(allOps[r][t]);
+                }
             }
-            applyAndEmit(movesB);
+            // 交差制約チェック順序のためのソート（バグ防止）
+            turnMoves.sort((a, b) => a.i - b.i);
+            state.applyTurn(turnMoves);
         }
     }
 
-    // Phase 2 後の残留車両整理 (1台ずつ確実に)
+    // Step 2-1: 偶数行のソート (奇数行の空き dep を借りる)
+    doParallelSort([0, 2, 4, 6, 8], r => r + 1);
+    
+    // Step 2-2: 奇数行のソート (偶数行の空き dep を借りる)
+    // 偶数行の完成品はすでに sid に退避されているため、偶数行の dep は空
+    doParallelSort([1, 3, 5, 7, 9], r => r - 1);
+
+    // --- Phase 3: 全行一斉回収 ---
+    // すべての待避線に [9, 8, ..., 0] の順で完成品が並んでいるので、一斉に引き出す
+    const finalMoves = [];
     for (let r = 0; r < R; r++) {
-        while (dep[r].length > 0) {
-            applyAndEmit([{ type: 0, i: r, j: r, k: 1 }]);
-        }
+        finalMoves.push({ type: 1, i: r, j: r, k: 10 });
     }
+    state.applyTurn(finalMoves);
 
-    // 深い位置にある不適切車両の修正 (1両ずつ慎重に)
-    for (let iter = 0; iter < 1000; iter++) {
-        let found = false;
-        for (let r = 0; r < R; r++) {
-            if (dep[r].length > 0) continue; // depが空の状態から始める
-
-            const wrongPos = sid[r].findIndex(c => carGroup(c) !== r);
-            if (wrongPos !== -1) {
-                const targetG = carGroup(sid[r][wrongPos]);
-                // 1. 不適切車両までを dep へ
-                applyAndEmit([{ type: 1, i: r, j: r, k: wrongPos + 1 }]);
-                // 2. その不適切車両を正しい sid へ
-                if (dep[r].length > 0) {
-                    applyAndEmit([{ type: 0, i: r, j: targetG, k: 1 }]);
-                }
-                // 3. 残り（元々手前にあった正しい車両たち）を sid へ戻す
-                while (dep[r].length > 0) {
-                    applyAndEmit([{ type: 0, i: r, j: r, k: dep[r].length }]);
-                }
-                found = true;
-                break;
-            }
-        }
-        if (!found) break;
-    }
-
-    // --- Phase 3: 各待避線内での選択ソート ---
-    const allSortOps = Array.from({ length: R }, () => []);
-    for (let r = 0; r < R; r++) {
-        const target = Array.from({ length: 10 }, (_, c) => r * 10 + (9 - c));
-        const sd = [...sid[r]];
-        const dp = [...dep[r]];
-        const localOps = allSortOps[r];
-
-        const sdToDp = k => {
-            if (k <= 0) return;
-            const actualK = Math.min(k, sd.length);
-            dp.push(...sd.splice(0, actualK));
-            localOps.push({ type: 1, i: r, j: r, k: actualK });
-        };
-        const dpToSd = k => {
-            if (k <= 0) return;
-            const actualK = Math.min(k, dp.length);
-            sd.unshift(...dp.splice(dp.length - actualK, actualK));
-            localOps.push({ type: 0, i: r, j: r, k: actualK });
-        };
-
-        for (let pos = 0; pos < 10; pos++) {
-            const want = target[pos];
-            if (sd[pos] === want) continue;
-            sdToDp(pos);
-            const sIdx = sd.indexOf(want);
-            if (sIdx === 0) {
-                dpToSd(pos);
-                continue;
-            }
-            if (sIdx > 0) {
-                sdToDp(sIdx); sdToDp(1); dpToSd(sIdx); dpToSd(1);
-            } else {
-                const dIdx = dp.indexOf(want);
-                if (dIdx === -1) continue;
-                const fe = dp.length - 1 - dIdx;
-                dpToSd(fe); dpToSd(1); sdToDp(fe);
-            }
-            dpToSd(pos);
-        }
-        if (dp.length > 0) dpToSd(dp.length);
-        
-        sid[r] = sd;
-        dep[r] = dp;
-    }
-
-    // ソート操作の並列実行
-    const maxSortLen = Math.max(...allSortOps.map(q => q.length), 0);
-    for (let t = 0; t < maxSortLen; t++) {
-        const parallelMoves = [];
-        for (let r = 0; r < R; r++) {
-            if (t < allSortOps[r].length) {
-                parallelMoves.push(allSortOps[r][t]);
-            }
-        }
-        if (parallelMoves.length > 0) {
-            parallelMoves.sort((a, b) => a.i - b.i);
-            turns.push(parallelMoves);
-        }
-    }
-
-    // --- Phase 4: 最終回収 ---
-    const ph4 = Array.from({ length: R }, (_, r) => ({ type: 1, i: r, j: r, k: 10 }));
-    // 実際にsidに10両あることを保証して実行
-    applyAndEmit(ph4);
-
-    // --- 結果出力 ---
-    process.stdout.write(turns.length + "\n");
-    for (const t of turns) {
-        process.stdout.write(t.length + "\n");
-        for (const m of t) {
-            process.stdout.write(`${m.type} ${m.i} ${m.j} ${m.k}\n`);
-        }
-    }
+    // 結果の出力
+    state.output();
 }
 
 solve();
