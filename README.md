@@ -16,8 +16,8 @@
 1. 慣れるまではJS
 1. C++は読めるように
 1. 速度が必要になればRust（もしくはC++）
-  1. 一方で，AtCoderではPythonでも十分に実行時間内に収まる[[出典](https://atcoder.jp/contests/APG4bPython)]と書いてあるのでJSが問題になることはあまり内？
-  1. こればっかりは実際の問題で試してみないと分からない
+    1. 一方で，AtCoderではPythonでも十分に実行時間内に収まる[[出典](https://atcoder.jp/contests/APG4bPython)]と書いてあるのでJSが問題になることはあまり内？
+    1. こればっかりは実際の問題で試してみないと分からない
 
 ## TODOs
 - [ ] 実行環境を整える
