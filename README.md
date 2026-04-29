@@ -8,10 +8,9 @@
   - [ ] Rust: 速い; Zed, Typst, Firefox
   - [ ] JavaScript: 読み慣れてる
   - [ ] C++: 競プロの業界標準; Unreal Engine, Arduino
-- [ ] 競技プログラミング用だけにRustを学ぼう!
-  - [ ] 事前に典型問題の回答を作っておこう
 - [ ] 実行環境を整える
   - [ ] 標準入手出力方法になれる/テンプレート作る
+    - [ ] [[初心者用] Pythonでの標準入力まとめ (解説付き)](https://qiita.com/X_Drake/items/556058e9d9bb0882b943)
   - [ ] 標準入出力の自動化
   - [ ] テスターのテンプレートをつくる
 - [ ] Editor
