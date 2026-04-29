@@ -1,34 +1,34 @@
-import operator
+# Replace Python Logic with Numpy
+import numpy as np
 
 def main():
-    N, K = map(int,input().split())
-    A = list(map(int, input().split()))
+    n, k = map(int,input().split())
+    # Numpy Array Creation: https://numpy.org/doc/stable/user/basics.creation.html
+    # [7, 2, 7, 2, 2, 9]
+    a = np.array(list(map(int, input().split())))
+    # print(a)
     
-    # 同じ数字を足した和が大きい順にK種類の数字を0に置き換える操作
-    # 気持ち: 各数字が[3が2個, 4が6個]みたいに種類別に分かれていたら嬉しい
-    # ある! [Count Occurrences of an Element in a List in Python](https://www.geeksforgeeks.org/python/python-count-occurrences-element-list/)
-    # [Unique Values](https://www.geeksforgeeks.org/python/python-get-unique-values-list/)
-    # [DictiosaryのSort](https://www.geeksforgeeks.org/python/python-sort-a-dictionary/)
-    # [順番にK個の要素を取り出す](https://www.geeksforgeeks.org/python/python-get-first-n-keyvalue-pairs-in-given-dictionary/)
-    # [Replace Values in list](https://www.geeksforgeeks.org/python/how-to-replace-values-in-a-list-in-python/)
-        # [Listにその要素があるか調べる](https://www.geeksforgeeks.org/python/check-if-element-exists-in-list-in-python/)
-    # らを組み合わせればもう完成
+    # [Numpy np.unique() method-Python](https://www.geeksforgeeks.org/python/python-numpy-np-unique-method/)
+    res, counts =  np.unique(a, return_counts=True)
+    # print(res)
+    # print(counts)
+    sum = np.multiply(res, counts) # Broadcasting
+    # print(sum)
     
-    # PythonでPandasもNumpyもMatplotlibも使わないのってなんか不思議
+    a_sum = np.transpose(np.vstack((res, sum)))
+    # print(a_sum)
     
-    sum_dict = dict.fromkeys(A)
-    # print(list(dict.fromkeys(A)))
-    for num in list(dict.fromkeys(A)):
-        # print(f"{num} x{A.count(num)}")
-        sum_dict[num] = num*A.count(num) # 各数字の合計を辞書に収める
-    # print(sum_dict)
+    # [How to Sort a NumPy Array by Column](https://www.statology.org/numpy-sort-array-by-column/)
+    a_sorted = a_sum[a_sum[:, 1].argsort()[::-1]]
+    # print(a_sorted)
     
-    ordered_sum_dict = {k: v for k, v in sorted(sum_dict.items(), key=lambda item: (item[1], item[0]), reverse=True)}
-    num_to_replace =  list(ordered_sum_dict.keys())[:K]
+    # [How to access a NumPy array by column](https://www.geeksforgeeks.org/python/how-to-access-a-numpy-array-by-column/)
+    num_to_replace = a_sorted[:, 0][:k]
     # print(num_to_replace)
-    A = list(map(lambda x: 0 if x in num_to_replace else x, A))
-    # print(A)
-    print(sum(A))
+    
+    a[np.isin(a, num_to_replace)] = 0
+    
+    print(np.sum(a))
 
 if __name__ == "__main__":
     main()

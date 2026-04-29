@@ -6,6 +6,8 @@
 - [ ] 言語選定
   - [ ] Python: Kaggleでも使える; 最有力候補
     - [ ] console.errorみたいなやつないの？使いにくい
+    - [ ] Pythonの変数命名規則
+    - [ ] lambdaってなに
   - [ ] Rust: 速い; Zed, Typst, Firefox
   - [ ] JavaScript: 読み慣れてる. Bunが好き．
   - [ ] C++: 競プロの業界標準; Unreal Engine, Arduino
