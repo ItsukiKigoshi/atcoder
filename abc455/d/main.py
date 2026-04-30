@@ -1,5 +1,7 @@
 import numpy as np
 
+# 解けてない: 手元のテストは通るがAtCoderではREが出る
+
 def main():
     n, q = map(int, input().split())
     m = [list(map(int, input().split())) for _ in range(q)]
