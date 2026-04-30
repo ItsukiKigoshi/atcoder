@@ -1,63 +1,53 @@
 import numpy as np
+
 def main():
     n, q = map(int, input().split())
-    m = np.array([list(map(int, input().split())) for _ in range(q)])
-    print(m)
-    
-    # 効率化の最善手の1つはベクトル計算に落とし込むこと
+    m = [list(map(int, input().split())) for _ in range(q)]
+    # print(m)
 
-    # 上下にあるカードの番号だけ管理すればいけるか？
-    # Array Creation (https://numpy.org/doc/stable/user/basics.creation.html)
-    s = np.vstack(
-                    (
-                        np.arange(n), # カード番号(不変)
-                        np.arange(n), # カードC_iの位置
-                        np.zeros(n),  # カードC_iの上にいるカードの番号
-                        np.zeros(n) # カードC_iの下にいるカードの番号
-                    )
-                ) 
-    # print(f"{s=}") # これを一発で出す方法ないかな
+    # [Create List of Size N](https://www.geeksforgeeks.org/python/how-to-create-a-python-list-of-size-n/)
+    num = np.arange(1,n+1, dtype=np.uint8) # カードid（不変）
+    pos = np.arange(1,n+1, dtype=np.uint8) # そのカードの位置
+    sup = np.zeros(n, dtype=np.uint8)  # そのカードの上にいるカードの番号
+    inf = np.zeros(n, dtype=np.uint8)  # そのカードの下にいるカードの番号
 
-    # 操作 (2, 3)で
-    # 位置: 自分の下を探って2-1がいれば位置3-1へ移動
-    # for i in range(n):
-    #     check = i     
-    #     while True:
-    #         if s[3,check] == 2 - 1:
-    #             s[1,i] = 3 - 1
-    #             break
-    #         elif s[3,check] == 0:
-    #             break
-    #         else:
-    #             check = s[3,i] # 次のループで下にあるカードをCheck
-    #             continue
-    # 上下:
-    # 位置3-1の先頭の上にカード2-1
-    #    s[s[1,:]==3-1 and s[2,:]==0][2,:] = 2-1
-    # カード2-1の下に位置3-1の先頭
-    #    s[3,2-1] = s[s[1,:]==3-1 and s[2,:]==0][0,:]
-    for p in range(q): # q回操作
-        print(s)
+    for ci, pi in m: # q回操作
+        print("---")
+        print(ci,pi)
+        print(f"{pos=}")
+        print(f"{sup=}")
+        print(f"{inf=}")
+
+        top = num[(pos == pi) & (sup == 0)].item() # P_iの最上段
+        print(f"P_{pi}の最上段は{top}")
         
-        # 位置の更新
+        print(f"pos == pi?: {pos == pi}")
+        print(f"sup == 0?: {sup == 0}")
+        
         for i in range(n): # 各回でn個のカードをそれぞれ操作
-            check = i  
+
+
+            # hmm...
+            check = i
             print(f"{check=}")
             while True:
-                if s[3,check] == m[p,0] - 1:
-                    s[1,i] = m[p,1]
+                sup_ci = [i] # ciの上にいるカードのリスト
+                if i == ci: # 自身がC_iなら
                     break
-                elif s[3,check] == 0:
+                elif (sup[i] in sup_ci) or (inf[i] in sup_ci): # もしくは自分の下にC_iがいたら
+                    sup_ci.append
+                    sup[top-1] = ci  # P_iの最上段の上にC_i
+                    pos[i] = pi # 自分の位置をP_iへ
                     break
-                else:
-                    check = s[3,i] # 次のループで下にあるカードをCheck
-                    continue
-                    
-        # カードの上下関係の更新
-        # s[s[1,:]==m[p,1]-1 and s[2,:]==0][2,...] = m[p,0]-1
-        # s[3,m[1,p]-1] = s[s[1,...]==m[1,p]-1 and s[2,:]==0][0,:]
+                elif inf[check] == 0: # 自分の下にカードがなければ終了
+                    print("下にカードなし")
+                    break
+                print(f"Move to Next Iteration: C_{inf[check]}")
+                check = inf[check] # 次のループで下にあるカードをCheck
+    # [Python | Count of elements matching particular condition](https://www.geeksforgeeks.org/python/python-count-of-elements-matching-particular-condition/)
     for i in range(n):
-        print(sum(s[s[1,:]==i]))
+        res = sum(map(lambda po: po == i, pos))
+        print(res)
         
     
 if __name__ == "__main__":

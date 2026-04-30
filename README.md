@@ -8,6 +8,7 @@
     - [ ] console.errorみたいなやつないの？使いにくい
     - [ ] Pythonの変数命名規則
     - [ ] lambdaってなに
+    - [ ] 繰り返しの処理をNumpy Array同士のベクトル演算で書けたら強いし速い
   - [ ] Rust: 速い; Zed, Typst, Firefox
   - [ ] JavaScript: 読み慣れてる. Bunが好き．
   - [ ] C++: 競プロの業界標準; Unreal Engine, Arduino
