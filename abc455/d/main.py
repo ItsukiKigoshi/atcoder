@@ -22,10 +22,11 @@ def main():
         # hmm...
         # 各カードについて，自分の下を見ていってc_iがいるか確認（for回すの非効率...; ベクトル演算でうまいことできない？）
         # ->c_iの上にいるカードのリストを作る
-        # ->リスト内のカードのposをまとめてP_iへ移動
-        # ->p_iのtopを定義: P_2の最上部が3なら3
-        # ->sup[top-1] = c_1
-        # ->inf[ci-1] = top
+        # ->リスト内のカードのposをまとめてpos[P_i]へ移動
+        # !! P_iは常に最上部
+        # ->C_iの下にあったカードの上は0
+        # ->P_iの上にC_i
+        # ->C_iの下にP_i
 
         # posの更新
         sup_ci = np.zeros(n).astype(bool) # ciの上にいるカードのリスト
@@ -41,29 +42,12 @@ def main():
                     break
                 else:
                     check = inf[check-1] # 次のループで下にあるカードをCheck
-                # print(f"Move to Next Iteration: C_{inf[check-1]}")
-
-        # sup, infの更新
-        # print(f"pos == pi?: {pos == pi}")
-        # print(f"sup == 0?: {sup == 0}")
-        top = num[(pos == pi) & (sup == 0)] # P_iの最上段
-
-
-        # print(f"{sup=}")
-        # print(f"{ci=}")
+                    print(f"Next Iteration {check}")
+                    
         sup[sup==ci] = 0 # C_iの下のカードのsupは0
-        if top.size==1:
-            top = top.item()
-            sup[top-1] = ci # 最上段がいればその上にC_iを置く
-        else:
-            top = 0        
-        # print(f"P_{pi}の最上段は{top}")
-
-        inf[ci-1] = top # C_1の下はtop
-
-        # posの更新は最後
-        # print(f"{sup_ci=}")
-        pos[sup_ci] = pi
+        sup[pi-1] = ci # P_iのsupはC_i
+        inf[ci-1] = pi # C_iのinfはP_i
+        pos[sup_ci] = pi # posの更新は最後
         
         print(f"{pos=}")
         print(f"{sup=}")
