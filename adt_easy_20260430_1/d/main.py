@@ -1,9 +1,9 @@
-import numpy as np
 def main():
     b = int(input())
     a = 1
-    # bを-x乗して1より小さくなるようなx?
-    while a <= np.sqrt(b):
+    # ここにa*aしてあげるだけで全然違う...
+    # 左辺も指定できるなんて考えつかなかった....
+    while a**a <= b:
         if a**a == b:
             print(a)
             break
